@@ -135,6 +135,9 @@ nixploy prune --target production --yes
 nixploy stop --target production
 nixploy prune --target production --all --yes
 
+# Read-only placement sample for the selected account.
+nixploy resources --target production --json --host-snapshot
+
 # Everything nixploy owns on the target's host, including renamed or deleted
 # targets and other projects; then remove one leftover by its resource key.
 nixploy resources --target production
@@ -269,6 +272,14 @@ re-verifying its ownership labels under that target's own mutation guard. They
 refuse anything the flake still declares; use plain `stop` and `prune` for those. Old unlabelled secrets are retained and are **not automatically
 overwritten or adopted**. A same-name legacy secret requires explicit operator
 migration, not prefix-based deletion; see [legacy secret migration](MIGRATION.md#legacy-podman-secrets).
+
+For placement, run `resources --json --host-snapshot` to see stopped and running
+containers on the target's Podman socket, including unmanaged containers. Check
+loaded system and user services, listening TCP and UDP ports, CPU count, memory,
+disk and storage in the [same sample](ocaml/test/host_snapshot.json). Read
+`coverage` per source: `observed` covers only the selected account's view,
+`partial` means some data was omitted, and `unavailable` means unknown.
+`managed` is a label claim, not proof of ownership.
 
 ## Development
 

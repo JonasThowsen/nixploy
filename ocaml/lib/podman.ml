@@ -292,12 +292,9 @@ let forwarded_socket ~target =
    trusts unknown host keys on first use, so Podman never dials SSH itself: it
    talks to a local socket that OpenSSH forwards, under the same strict options
    as every other remote command. *)
-let ensure_connection ~target ~resource_key =
+let configure_connection ~target ~resource_key =
   let open Deferred.Or_error.Let_syntax in
   let name = Resource_key.to_string resource_key in
-  (* OpenSSH diagnoses key, host-key and network problems well, so check it
-     first on every use. *)
-  let%bind () = verify_ssh target in
   let%bind socket = forwarded_socket ~target in
   let%bind connections = list_connections () in
   let%bind () =
@@ -309,6 +306,18 @@ let ensure_connection ~target ~resource_key =
         add_connection ~name ~socket
     | None -> add_connection ~name ~socket
   in
+  return name
+
+let snapshot_connection ~target ~resource_key =
+  let open Deferred.Or_error.Let_syntax in
+  let%bind () = verify_ssh target in
+  let%map.Deferred connection = configure_connection ~target ~resource_key in
+  Ok (Result.ok connection)
+
+let ensure_connection ~target ~resource_key =
+  let open Deferred.Or_error.Let_syntax in
+  let%bind () = verify_ssh target in
+  let%bind name = configure_connection ~target ~resource_key in
   let%bind info = run [ "--connection"; name; "info" ] in
   match info.exit_status with
   | Ok () -> Deferred.Or_error.return name
@@ -2062,6 +2071,17 @@ let status_timeout = Time_ns.Span.of_sec 30.
 let read_query ~connection args =
   run_ok ~timeout:status_timeout ([ "--connection"; connection ] @ args)
 
+let read_snapshot_containers ~connection =
+  (* Encode each field as JSON before delimiting rows. In particular a label
+     may contain newlines. Never request the labels map or command line. *)
+  let format =
+    {|[{{json .ID}},{{json .Names}},{{json .State}},{{json (.Label "io.nixploy.managed")}},{{json (.Label "io.nixploy.resource_key")}},{{json (.Label "io.nixploy.project")}},{{json (.Label "io.nixploy.target")}}]|}
+  in
+  let%map.Deferred.Or_error result =
+    read_query ~connection [ "ps"; "--all"; "--no-trunc"; "--format"; format ]
+  in
+  result.stdout
+
 let read_named_stats ~connection ~names =
   if List.is_empty names then Deferred.Or_error.return []
   else
@@ -2121,7 +2141,7 @@ type storage_usage = {
   volumes_bytes : int64;
 }
 
-let parse_storage_usage output =
+let parse_storage_usage ?(require_complete = false) output =
   let open Or_error.Let_syntax in
   let%bind json =
     Or_error.try_with (fun () -> Yojson.Safe.from_string output)
@@ -2148,6 +2168,17 @@ let parse_storage_usage output =
         |> Or_error.all
     | _ -> Or_error.error_string "Podman system df must be a JSON array"
   in
+  let%bind () =
+    if
+      (not require_complete)
+      || List.for_all [ "Images"; "Containers"; "Local Volumes" ]
+           ~f:(fun kind ->
+             List.count rows ~f:(fun (name, _) -> String.equal name kind) = 1)
+    then Ok ()
+    else
+      Or_error.error_string
+        "Podman system df returned missing or duplicate rows"
+  in
   let find kind =
     List.Assoc.find rows ~equal:String.equal kind
     |> Option.value ~default:(0L, 0L)
@@ -2157,12 +2188,15 @@ let parse_storage_usage output =
   let volumes_bytes, _ = find "Local Volumes" in
   Ok { images_bytes; images_reclaimable_bytes; containers_bytes; volumes_bytes }
 
-let read_storage_usage ~connection =
+let query_storage_usage ~require_complete ~connection =
   let open Deferred.Or_error.Let_syntax in
   let%bind result =
     read_query ~connection [ "system"; "df"; "--format"; "json" ]
   in
-  Deferred.return (parse_storage_usage result.stdout)
+  Deferred.return (parse_storage_usage ~require_complete result.stdout)
+
+let read_storage_usage = query_storage_usage ~require_complete:false
+let read_snapshot_storage = query_storage_usage ~require_complete:true
 
 type host_info = {
   cpus : int option;
@@ -2192,7 +2226,7 @@ let parse_host_info output =
       in
       Ok
         {
-          cpus = int64 host "cpus" |> Option.map ~f:Int64.to_int_exn;
+          cpus = Option.bind (int64 host "cpus") ~f:Int64.to_int;
           memory_total_bytes = int64 host "memTotal";
           (* Podman reports MemFree, which excludes reclaimable page cache;
              status reads MemAvailable from /proc/meminfo instead. *)
@@ -2282,7 +2316,7 @@ module For_testing = struct
   let parse_stats = parse_stats
   let parse_named_stats = parse_named_stats
   let parse_restart_policies = parse_restart_policies
-  let parse_storage_usage = parse_storage_usage
+  let parse_storage_usage output = parse_storage_usage output
   let parse_host_info = parse_host_info
   let owned_images_of_listing = owned_images_of_listing
   let managed_containers_of_json = managed_containers_of_json

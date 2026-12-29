@@ -75,7 +75,10 @@
               yojson
             ];
             doCheck = true;
-            nativeCheckInputs = [ pkgs.util-linux ];
+            nativeCheckInputs = [
+              pkgs.jq
+              pkgs.util-linux
+            ];
             preCheck = ''
               export TZDIR=${pkgs.tzdata}/share/zoneinfo
             '';

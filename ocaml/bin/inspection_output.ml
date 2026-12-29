@@ -180,6 +180,15 @@ let history_json deployments =
 let json_int64 value = `Intlit (Int64.to_string value)
 let json_int value = Option.value_map value ~default:`Null ~f:(fun v -> `Int v)
 
+let storage_json (storage : Nixploy.Podman.storage_usage) =
+  `Assoc
+    [
+      ("imagesBytes", json_int64 storage.images_bytes);
+      ("imagesReclaimableBytes", json_int64 storage.images_reclaimable_bytes);
+      ("containersBytes", json_int64 storage.containers_bytes);
+      ("volumesBytes", json_int64 storage.volumes_bytes);
+    ]
+
 let json_section result ~f =
   match result with
   | Ok value -> f value
@@ -264,17 +273,7 @@ let status_value status =
                    ("containers", `Int image.containers);
                  ])))
   in
-  let storage =
-    json_section (S.storage status) ~f:(fun storage ->
-        `Assoc
-          [
-            ("imagesBytes", json_int64 storage.images_bytes);
-            ( "imagesReclaimableBytes",
-              json_int64 storage.images_reclaimable_bytes );
-            ("containersBytes", json_int64 storage.containers_bytes);
-            ("volumesBytes", json_int64 storage.volumes_bytes);
-          ])
-  in
+  let storage = json_section (S.storage status) ~f:storage_json in
   let host =
     json_section (S.host status) ~f:(fun host ->
         `Assoc
@@ -529,6 +528,103 @@ let resources inventory =
           (Nixploy.Target_name.to_string (Target.name host))
           group.resource_key));
   Buffer.contents buffer
+
+let host_snapshot_json (snapshot : Nixploy.Host_snapshot.t) =
+  let module H = Nixploy.Host_snapshot in
+  let container (c : H.container) =
+    `Assoc
+      [
+        ("id", `String c.id);
+        ("name", `String c.name);
+        ("state", `String c.state);
+        ("managed", `Bool c.managed);
+        ("resourceKey", json_option c.resource_key);
+        ("project", json_option c.project);
+        ("target", json_option c.target);
+      ]
+  in
+  let service (s : H.service) =
+    `Assoc
+      [
+        ("unit", `String s.unit_name);
+        ("active", `String s.active);
+        ("sub", `String s.sub);
+      ]
+  in
+  let listener (l : H.listener) =
+    let protocol = match l.protocol with Tcp -> "tcp" | Udp -> "udp" in
+    `Assoc [ ("protocol", `String protocol); ("port", `Int l.port) ]
+  in
+  let capacity (c : H.capacity) =
+    let bytes = Option.value_map ~default:`Null ~f:json_int64 in
+    `Assoc
+      [
+        ("cpus", json_int c.cpus);
+        ("memoryTotalBytes", bytes c.memory_total_bytes);
+        ("memoryAvailableBytes", bytes c.memory_available_bytes);
+      ]
+  in
+  let disk (d : H.disk) =
+    `Assoc
+      [
+        ("totalBytes", json_int64 d.total_bytes);
+        ("availableBytes", json_int64 d.available_bytes);
+      ]
+  in
+  let section name status value = ((name, `String status), (name, value)) in
+  let scalar name sample render =
+    match sample with
+    | H.Unavailable -> section name "unavailable" `Null
+    | Observed value -> section name "observed" (render value)
+    | Partial value -> section name "partial" (render value)
+  in
+  (* Each list has a separate byte budget. Preserve any usable prefix and
+     advertise incomplete coverage, even when the row limit was not reached. *)
+  let rows name sample render =
+    let rec take budget acc status = function
+      | [] -> section name status (`List (List.rev acc))
+      | row :: rest ->
+          let value = render row in
+          let budget =
+            budget - String.length (Yojson.Safe.to_string value) - 1
+          in
+          if budget < 0 then section name "partial" (`List (List.rev acc))
+          else take budget (value :: acc) status rest
+    in
+    match sample with
+    | H.Unavailable -> section name "unavailable" (`List [])
+    | Observed values -> take 512_000 [] "observed" values
+    | Partial values -> take 512_000 [] "partial" values
+  in
+  let coverage, values =
+    List.unzip
+      [
+        rows "containers" snapshot.containers container;
+        rows "systemServices" snapshot.system_services service;
+        rows "userServices" snapshot.user_services service;
+        rows "listeners" snapshot.listeners listener;
+        scalar "hostResources" snapshot.host_resources capacity;
+        scalar "disk" snapshot.disk disk;
+        scalar "storage" snapshot.storage storage_json;
+      ]
+  in
+  let text =
+    encode_json
+      (`Assoc
+         ([
+            ("schema", `String "nixploy.host-snapshot.v1");
+            ("host", `String snapshot.host);
+            ( "project",
+              `String (Nixploy.Project_name.to_string snapshot.project) );
+            ("target", `String (Nixploy.Target_name.to_string snapshot.target));
+            ("observedAtMs", json_time snapshot.observed_at_ms);
+            ("coverage", `Assoc coverage);
+          ]
+         @ values))
+  in
+  if String.length text > 2_097_152 then
+    Or_error.error_string "host snapshot too large"
+  else Ok text
 
 let resources_json inventory =
   let module I = Nixploy.Inventory in

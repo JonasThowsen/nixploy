@@ -1671,3 +1671,76 @@ let%test_module "host inventory grouping" =
       [%test_eq: Inventory.classification] Current
         (List.hd_exn groups).classification
   end)
+
+let%test_module "host snapshot" =
+  (module struct
+    open Nixploy.Host_snapshot
+
+    let%test_unit
+        "retain safe rows, redact incomplete claims and reject duplicate ids" =
+      let row =
+        sprintf
+          {|["%s","worker","running","true","nixploy-shop","shop","unsafe\nlabel"]|}
+          (String.make 64 'a')
+      in
+      match
+        For_testing.containers (String.concat ~sep:"\n" [ row; row; "invalid" ])
+      with
+      | Partial
+          [
+            {
+              managed = true;
+              resource_key = Some "nixploy-shop";
+              project = Some "shop";
+              target = None;
+              _;
+            };
+          ] ->
+          ()
+      | _ -> failwith "expected one redacted container"
+
+    let%test_unit
+        "empty, malformed and partially visible service lists are distinct" =
+      assert (
+        match For_testing.services "[]" with Observed [] -> true | _ -> false);
+      assert (
+        match For_testing.services "{}" with Unavailable -> true | _ -> false);
+      let raw =
+        {|[{"unit":"worker@2.service","active":"failed","sub":"failed"},{"unit":"/bad.service","active":"active","sub":"running"}]|}
+      in
+      match For_testing.services raw with
+      | Partial [ { unit_name = "worker@2.service"; _ } ] -> ()
+      | _ -> failwith "expected one loaded service"
+
+    let%test_unit "only distinct local ports count towards the listener bound" =
+      let lines =
+        List.init 4097 ~f:(fun i ->
+            sprintf "tcp LISTEN 0 128 [::]:%d *:*" (i + 1))
+      in
+      let parse rows = For_testing.listeners (String.concat ~sep:"\n" rows) in
+      let first = "tcp LISTEN 0 128 127.0.0.1:1 *:*" in
+      assert (
+        match parse (first :: List.take lines 4096) with
+        | Observed l -> List.length l = 4096
+        | _ -> false);
+      assert (
+        match parse lines with Partial l -> List.length l = 4096 | _ -> false);
+      match
+        parse
+          [ first; "udp UNCONN 0 0 *:1 *:*"; "tcp LISTEN 0 0 *:65536 *:443" ]
+      with
+      | Partial [ { protocol = Tcp; port = 1 }; { protocol = Udp; port = 1 } ]
+        ->
+          ()
+      | _ -> failwith "expected one TCP and one UDP listener"
+
+    let%test_unit "bad KiB counts cannot wrap into spare capacity" =
+      let module S = Nixploy.Status.For_testing in
+      assert (
+        Option.is_none
+          (S.parse_mem_available "MemAvailable: 18014398509481985 kB"));
+      assert (
+        Result.is_error
+          (S.parse_disk ~path:"/store"
+             "header\n/dev/sda1 42 43 -1 102% /store\n"))
+  end)

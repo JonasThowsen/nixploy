@@ -1,0 +1,42 @@
+{
+  "schema": "nixploy.host-snapshot.v1",
+  "host": "node.invalid",
+  "project": "sample",
+  "target": "staging",
+  "observedAtMs": 1798560000000,
+  "coverage": {
+    "containers": "observed",
+    "systemServices": "observed",
+    "userServices": "unavailable",
+    "listeners": "observed",
+    "hostResources": "observed",
+    "disk": "observed",
+    "storage": "observed"
+  },
+  "containers": [
+    {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "nixploy-shop-1234567890-production-blue",
+      "state": "running",
+      "managed": true,
+      "resourceKey": "nixploy-shop-1234567890-production",
+      "project": "shop",
+      "target": "production"
+    },
+    {
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "name": "worker",
+      "state": "exited",
+      "managed": false,
+      "resourceKey": null,
+      "project": null,
+      "target": null
+    }
+  ],
+  "systemServices": [{"unit": "caddy.service", "active": "active", "sub": "running"}],
+  "userServices": [],
+  "listeners": [{"protocol": "tcp", "port": 443}, {"protocol": "udp", "port": 53}],
+  "hostResources": {"cpus": 4, "memoryTotalBytes": 8589934592, "memoryAvailableBytes": 3221225472},
+  "disk": {"totalBytes": 107374182400, "availableBytes": 53687091200},
+  "storage": {"imagesBytes": 4096, "imagesReclaimableBytes": 1024, "containersBytes": 2048, "volumesBytes": 512}
+}

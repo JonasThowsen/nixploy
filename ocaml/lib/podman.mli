@@ -79,6 +79,14 @@ val ensure_connection :
   resource_key:Resource_key.t ->
   string Deferred.Or_error.t
 
+val snapshot_connection :
+  target:Configuration.Target.t ->
+  resource_key:Resource_key.t ->
+  string option Deferred.Or_error.t
+(** Require strict SSH. If Podman setup fails, return [Ok None] so independent
+    SSH probes can still run. The key names only the private client connection.
+*)
+
 val preflight_read_only_bind_sources :
   target:Configuration.Target.t -> unit Deferred.Or_error.t
 (** Verifies every configured source exists on the remote host before any
@@ -381,6 +389,14 @@ val read_restart_policies :
 
 val read_storage_usage : connection:string -> storage_usage Deferred.Or_error.t
 (** Host-wide Podman storage totals, not only this target's resources. *)
+
+val read_snapshot_storage :
+  connection:string -> storage_usage Deferred.Or_error.t
+(** Require one reported row per storage kind instead of defaulting to zero. *)
+
+val read_snapshot_containers : connection:string -> string Deferred.Or_error.t
+(** One JSON tuple per container, including stopped and unmanaged containers.
+    Only ID, name, state and the four placement labels are requested. *)
 
 val read_host_info : connection:string -> host_info Deferred.Or_error.t
 

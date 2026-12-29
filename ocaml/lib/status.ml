@@ -54,6 +54,14 @@ let guard t = t.guard
 let readiness t = t.readiness
 let runtime_error t = t.runtime_error
 
+let bytes_of_kib text =
+  match Int64.of_string_opt text with
+  | Some n
+    when Int64.(n >= 0L && n <= max_value / 1024L)
+         && String.for_all text ~f:Char.is_digit ->
+      Some Int64.(n * 1024L)
+  | _ -> None
+
 let parse_disk ~path output =
   (* POSIX [df -P -k]: a header line, then one line of 1024-byte blocks. *)
   match String.split_lines output with
@@ -62,15 +70,10 @@ let parse_disk ~path output =
         String.split line ~on:' ' |> List.filter ~f:(Fn.non String.is_empty)
       with
       | _filesystem :: total :: _used :: available :: _ -> (
-          match (Int64.of_string_opt total, Int64.of_string_opt available) with
-          | Some total, Some available ->
-              Ok
-                {
-                  total_bytes = Int64.(total * 1024L);
-                  available_bytes = Int64.(available * 1024L);
-                  path;
-                }
-          | _ -> Or_error.error_string "df reported non-numeric sizes")
+          match (bytes_of_kib total, bytes_of_kib available) with
+          | Some total_bytes, Some available_bytes ->
+              Ok { total_bytes; available_bytes; path }
+          | _ -> Or_error.error_string "df reported invalid sizes")
       | _ -> Or_error.error_string "df output has too few columns")
   | _ -> Or_error.error_string "df must report exactly one filesystem"
 
@@ -93,9 +96,7 @@ let parse_mem_available output =
       match
         String.split line ~on:' ' |> List.filter ~f:(Fn.non String.is_empty)
       with
-      | [ "MemAvailable:"; kilobytes; "kB" ] ->
-          Int64.of_string_opt kilobytes
-          |> Option.map ~f:(fun kilobytes -> Int64.(kilobytes * 1024L))
+      | [ "MemAvailable:"; kilobytes; "kB" ] -> bytes_of_kib kilobytes
       | _ -> None)
 
 let read_mem_available ~target =

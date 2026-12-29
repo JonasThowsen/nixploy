@@ -52,6 +52,7 @@ nixploy prune --target production --dry-run
 nixploy prune --target production --yes
 nixploy prune --target production --all --yes
 nixploy resources --target production
+nixploy resources --target production --json --host-snapshot
 nixploy prune --target production --orphan RESOURCE_KEY --dry-run
 nixploy runbook --target production
 nixploy run --target production migrate
@@ -149,6 +150,36 @@ container remains. Both refuse keys the flake declares, keys without project/tar
 labels, and keys whose labels conflict, take the orphan's own mutation guard,
 observe the host again, and act by immutable ID only on resources whose complete
 ownership labels still match.
+
+Use `resources --json --host-snapshot` for a single read-only placement sample
+instead of resource groups. See the [v1 example](ocaml/test/host_snapshot.json).
+`host`, `project` and `target` identify the selected flake target, with the same
+canonical host as `status`. `observedAtMs` is the CLI start time for this sample
+in Unix milliseconds. The probes run in waves, so the sample is not atomic.
+
+- `containers` includes stopped and unmanaged containers visible on the target's
+  Podman socket. `managed` reports only the `io.nixploy.managed=true` label claim.
+  The three optional identity fields are null for unmanaged rows. Use the normal
+  ownership checks for any change to a resource.
+- `systemServices` and `userServices` list loaded systemd service units in the
+  system and SSH user's managers. `listeners` lists distinct TCP and UDP ports
+  in the SSH network namespace. A port can appear once for each protocol.
+- `hostResources` combines CPU count and total RAM from Podman with Linux
+  `MemAvailable`. `disk` describes the filesystem containing the Podman store.
+  `storage` reports aggregate usage on that socket, including other projects.
+  Sizes are bytes. A missing measurement is null.
+
+Check `coverage` separately for each source. `observed` covers only the scope
+above. `partial` indicates missing measurements, rejected rows or a list limit.
+`unavailable` means unknown, represented by `[]` for lists or `null` for objects.
+A failed strict SSH preflight fails the command. Probe failures after preflight
+are local to their sources. Never infer spare capacity from missing data.
+
+Each list has a 512,000-byte row budget. Limits are 1,024 containers, 1,024 units
+per manager, and 4,096 protocol/port pairs. A probe that exceeds its subprocess
+output limit is unavailable. The JSON result including its newline is at most
+2 MiB. It omits arbitrary labels, descriptions, commands, secrets, image
+references, bind addresses, filesystem paths and probe diagnostics.
 
 Deploy tags each loaded image as `localhost/nixploy/<resource key>:<load time>-<revision>`
 and removes the archive's own tag, so the target's images are exactly those in

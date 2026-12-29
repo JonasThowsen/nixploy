@@ -27,6 +27,13 @@ type route =
 type disk = { total_bytes : int64; available_bytes : int64; path : string }
 type t
 
+val read_disk :
+  target:Configuration.Target.t -> path:string -> disk Deferred.Or_error.t
+
+val read_mem_available :
+  target:Configuration.Target.t -> int64 option Deferred.t
+(** Linux MemAvailable in bytes, independent of Podman's MemFree. *)
+
 val load :
   working_directory:string -> target:Target_name.t -> t Deferred.Or_error.t
 (** Ownership-verified container listing plus best-effort runtime details.

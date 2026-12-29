@@ -41,6 +41,12 @@
 
 (rule
  (alias runtest)
+ (deps host_snapshot_test.sh host_snapshot.json ../bin/main.exe)
+ (action
+  (run bash %{dep:host_snapshot_test.sh} %{dep:../bin/main.exe} %{dep:host_snapshot.json})))
+
+(rule
+ (alias runtest)
  (deps callback_api_contract_test.sh)
  (action
   (run bash %{dep:callback_api_contract_test.sh})))

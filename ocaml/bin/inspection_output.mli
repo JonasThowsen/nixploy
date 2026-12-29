@@ -8,6 +8,7 @@ val prune : Nixploy.Application.prune_result -> string
 val prune_json : Nixploy.Application.prune_result -> string
 val resources : Nixploy.Inventory.t -> string
 val resources_json : Nixploy.Inventory.t -> string
+val host_snapshot_json : Nixploy.Host_snapshot.t -> string Core.Or_error.t
 val orphan_prune : Nixploy.Orphan_prune.t -> string
 val orphan_prune_json : Nixploy.Orphan_prune.t -> string
 val stop : Nixploy.Stop.t -> string

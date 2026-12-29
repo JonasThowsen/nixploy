@@ -227,6 +227,13 @@ val resources :
 (** Read-only inventory of every nixploy resource on the target's host,
     classified against the local flake. *)
 
+val host_snapshot :
+  working_directory:string ->
+  target:Target_name.t ->
+  Host_snapshot.t Deferred.Or_error.t
+(** One read-only placement observation. Coverage is per source, not a claim of
+    ownership or an assessment of whether a new deployment fits. *)
+
 val prune_orphan :
   ?dry_run:bool ->
   t ->

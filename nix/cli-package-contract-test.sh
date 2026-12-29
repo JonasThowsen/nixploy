@@ -35,6 +35,7 @@ for command in deploy status logs history prune runbook; do
   fi
 done
 "$cli" prune --help | grep -q -- '-yes'
+"$cli" resources --help | grep -q -- '--host-snapshot'
 "$cli" run --help | grep -q -- '-target'
 if "$cli" run --help | grep -Eq -- '(^|[[:space:]]|\[)--?(authority-alias|managed-application-key|direct)([[:space:]=]|\]|$)'; then
   printf 'Obsolete execution mode flag exposed by run\n' >&2

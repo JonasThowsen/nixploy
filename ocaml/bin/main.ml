@@ -287,17 +287,33 @@ let resources_command =
      and json =
        flag "--json" no_arg
          ~doc:" emit structured output; diagnostics remain on stderr"
+     and host_snapshot =
+       flag "--host-snapshot" no_arg
+         ~doc:
+           " with --json, report visible Podman containers, systemd services, \
+            listening ports, capacity and coverage instead of resource groups"
      in
      fun () ->
        with_target ~json ~target (fun target ->
            let open Deferred.Or_error.Let_syntax in
-           let%map inventory =
-             Application.resources ~working_directory ~target
-           in
-           printf "%s%!"
-             ((if json then Inspection_output.resources_json
-               else Inspection_output.resources)
-                inventory)))
+           if host_snapshot && not json then
+             Deferred.Or_error.error_string "--host-snapshot requires --json"
+           else if host_snapshot then
+             let%bind snapshot =
+               Application.host_snapshot ~working_directory ~target
+             in
+             let%map output =
+               Deferred.return (Inspection_output.host_snapshot_json snapshot)
+             in
+             printf "%s%!" output
+           else
+             let%map inventory =
+               Application.resources ~working_directory ~target
+             in
+             printf "%s%!"
+               ((if json then Inspection_output.resources_json
+                 else Inspection_output.resources)
+                  inventory)))
 
 let unlock_command =
   Async.Command.async

@@ -614,6 +614,9 @@ let stop_orphan t ~working_directory ~target ~resource_key =
 let resources ~working_directory ~target =
   Inventory.load ~working_directory ~target
 
+let host_snapshot ~working_directory ~target =
+  Host_snapshot.load ~working_directory ~target
+
 let prune_orphan ?(dry_run = false) t ~working_directory ~target ~resource_key
     ~confirmed =
   let open Deferred.Or_error.Let_syntax in
